@@ -145,14 +145,35 @@
     for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
     return false;
   };
-  async function ping(ms = 1500) {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  async function ping(ms = 1500, opening = false) {
     try {
       const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
-      const r = await fetch(APP + "/api/hello", { signal: c.signal, cache: "no-store" });
+      const r = await fetch(APP + "/api/hello" + (opening ? "?opening=1" : ""), { signal: c.signal, cache: "no-store" });
       clearTimeout(t);
       const d = await r.json();
-      return d.app === "mp3gator" ? d : null;
+      if (d.app !== "mp3gator") return null;
+      remember();
+      return d;
     } catch { return null; }
+  }
+  // MP3 Gator quits when its page closes, so a returning visitor's app is usually not running.
+  // Remember that this browser has used it (or copied an installer), and start it for them next time.
+  const remember = () => { try { localStorage.setItem("gator", "1"); } catch {} };
+  const known = () => { try { return localStorage.getItem("gator") === "1"; } catch { return false; } };
+  async function openApp() {
+    location.href = "mp3gator://open";
+    for (const end = Date.now() + 15000; Date.now() < end;) {
+      const info = await ping(1000, true);
+      if (info) return info;
+      await wait(400);
+    }
+    return null;
+  }
+  function enter(info) {
+    // go straight to the gator (it finishes its own setup); only stop here if there's an update
+    if (latest && newer(latest, info.version)) return showHave(info);
+    location.replace(APP + "/");
   }
   let latest = null;
   function show(id) {
@@ -173,11 +194,14 @@
   async function check() {
     if (phone) return show("sPhone");
     try { latest = (await (await fetch("version.json", { cache: "no-store" })).json()).version; } catch {}
-    const info = await ping();
-    if (!info) return show("sInstall");
-    // found it: go straight to the gator (it finishes its own setup); only stop here if there's an update
-    if (latest && newer(latest, info.version)) return showHave(info);
-    location.replace(APP + "/");
+    // The browser may first ask whether this site can reach apps on this computer: don't keep the
+    // page waiting on that, but do move on to the gator if the answer comes later.
+    const first = ping(60000);
+    let info = await Promise.race([first, wait(1500)]);
+    if (!info && known()) info = await openApp();
+    if (info) return enter(info);
+    show("sInstall");
+    first.then(late => { if (late) enter(late); });
   }
   (function drawChase() {
     const C = 90, R = 58, pts = (a, r) => `${(C + r * Math.cos(a)).toFixed(1)},${(C + r * Math.sin(a)).toFixed(1)}`;
@@ -212,7 +236,7 @@
   check();
   // Came back after installing (or after opening the app)? Look again.
   addEventListener("focus", async () => {
-    if (!$("sInstall").classList.contains("hidden")) { const info = await ping(800); if (info) location.replace(APP + "/"); }
+    if (!$("sInstall").classList.contains("hidden")) { const info = await ping(800); if (info) enter(info); }
   });
   $("shareBtn").onclick = async () => {
     const url = location.href;
@@ -220,7 +244,9 @@
     try { await navigator.clipboard.writeText(url); $("shareBtn").textContent = "link copied"; } catch {}
   };
 
+  document.querySelectorAll("a[download]").forEach(a => a.addEventListener("click", remember));
   document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", async () => {
+    remember();
     const text = $(b.dataset.copy).textContent;
     try { await navigator.clipboard.writeText(text); }
     catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select();
