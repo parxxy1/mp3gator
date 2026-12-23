@@ -86,12 +86,12 @@
     <a class="big" id="startBtn" href="http://127.0.0.1:8420/">start gator</a>
     <div class="update hidden" id="updateBox">
       <div class="step" style="font-size:18px">a newer version is out (<span id="newVer"></span>).</div>
-      <p style="margin-bottom:12px">Your songs and settings stay. Pick your computer to see the one-step update.</p>
+      <p style="margin-bottom:12px">Your songs and settings stay. Copy the line for your computer and run it: that's the whole update.</p>
     </div>
   </div>
 
   <div class="screen hidden" id="sInstall">
-  <h1>install mp3 gator</h1>
+  <h1 id="installHead">install mp3 gator</h1>
   <div class="step">select your operating system.</div>
   <div class="os">
     <button id="pickMac" data-os="mac"><span class="here hidden">this computer</span>mac<small>macOS 12 or newer</small></button>
@@ -176,6 +176,7 @@
     location.replace(APP + "/");
   }
   let latest = null;
+  const updating = new URLSearchParams(location.search).has("update");       // sent here by the app's own "update" button
   function show(id) {
     ["sChecking", "sPhone", "sHave", "sInstall"].forEach(x => $(x).classList.toggle("hidden", x !== id));
   }
@@ -189,6 +190,7 @@
     if (old) {
       $("newVer").textContent = latest;
       $("updateBox").append(document.querySelector(".os"), $("mac"), $("win"));   // reuse the OS picker
+      if (mine) document.querySelector(`[data-os="${mine}"]`).click();
     }
   }
   async function check() {
@@ -198,8 +200,12 @@
     // page waiting on that, but do move on to the gator if the answer comes later.
     const first = ping(60000);
     let info = await Promise.race([first, wait(1500)]);
-    if (!info && known()) info = await openApp();
+    if (!info && known() && !updating) info = await openApp();
     if (info) return enter(info);
+    if (updating) {                         // some browsers don't let a site look at the app: show the update anyway
+      $("installHead").textContent = "update mp3 gator";
+      if (mine) document.querySelector(`[data-os="${mine}"]`).click();
+    }
     show("sInstall");
     first.then(late => { if (late) enter(late); });
   }

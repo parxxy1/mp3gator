@@ -19,7 +19,9 @@ green "Downloading MP3 Gator (about 50 MB)..."
 curl -fL --progress-bar "$SITE/downloads/MP3%20Gator%20for%20Mac.dmg" -o "$TMP/gator.dmg"
 
 # Close a running copy so it can be replaced
-curl -s -m 3 -X POST http://127.0.0.1:8420/api/quit >/dev/null 2>&1 && sleep 2 || true
+CODE=$(curl -s -m 3 -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8420/api/quit 2>/dev/null || true)
+if [ "$CODE" = 409 ]; then echo "  MP3 Gator is burning a CD. Run this again when it's done."; exit 1; fi
+for _ in $(seq 20); do curl -s -m 1 http://127.0.0.1:8420/api/hello >/dev/null 2>&1 || break; sleep 0.5; done   # it saves your lists first
 pkill -f "MP3 Gator.app/Contents/MacOS/MP3 Gator" 2>/dev/null || true
 
 green "Installing into $DEST..."
